@@ -1,0 +1,3 @@
+_build_ubuntu/
+*.ipa
+.DS_Store

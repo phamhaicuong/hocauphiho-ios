@@ -1,0 +1,53 @@
+name: Build HoCauPhiHo Helper IPA (ARM64 Zero-Queue)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Helper JS & Run Unit Tests
+        run: |
+          node --check ios_app/Resources/content.js
+          node tests/test_content.js ios_app/Resources/content.js
+
+      - name: Cache iPhoneOS 16.5 SDK
+        id: cache-sdk
+        uses: actions/cache@v4
+        with:
+          path: /tmp/sdks/iPhoneOS16.5.sdk
+          key: theos-iphoneos-16.5-sdk-v1
+
+      - name: Install LLVM Clang/LLD + iPhoneOS 16.5 SDK (Zero macOS Queue)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm zip unzip
+          if [ ! -d /tmp/sdks/iPhoneOS16.5.sdk ]; then
+            git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks
+            git -C /tmp/sdks sparse-checkout set iPhoneOS16.5.sdk
+          fi
+
+      - name: Cross-Compile iOS ARM64 App & Package Unsigned .ipa
+        run: |
+          chmod +x scripts/build_ipa_ubuntu.sh
+          ./scripts/build_ipa_ubuntu.sh
+
+      - name: Upload HoCauPhiHo-Helper-unsigned.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HoCauPhiHo-Helper-unsigned-ipa
+          path: HoCauPhiHo-Helper-unsigned.ipa
+          retention-days: 30
