@@ -37,6 +37,7 @@
     autoCast: false,
     autoXa: true,
     autoPond: "auto",
+    autoBait: "auto",
     minimized: false,
   };
 
@@ -672,6 +673,83 @@
   let mixCooldownUntil = 0;
   let leaderCooldownUntil = 0;
   let lastStatusSeen = "";
+  let lastActiveMk = "";
+  let menuHidden = false;
+
+  const MK_FALLBACK_PRICE = { "mk-oc": 500, "mk-loc": 800, "mk-cam": 1200, "mk-rong": 6000 };
+  const MK_FALLBACK_NAME = {
+    "mk-oc": "Chùm ốc",
+    "mk-loc": "Cá lóc sống",
+    "mk-cam": "Nắm cám to",
+    "mk-rong": "Mồi Long Châu",
+  };
+
+  function isThuyQuaiPond() {
+    try {
+      if (window.PH && window.PH.ThuyQuai && typeof window.PH.ThuyQuai.laHo === "function") {
+        return !!window.PH.ThuyQuai.laHo();
+      }
+      return !!(window.PH && window.PH.P && window.PH.P.pondId === "thuyquai");
+    } catch {
+      return false;
+    }
+  }
+
+  function getTargetMoiKhung() {
+    if (!isThuyQuaiPond()) return "";
+    const choice = typeof cfg.autoBait === "string" ? cfg.autoBait : "auto";
+    if (choice.startsWith("mk-")) return choice;
+    if ((choice === "auto" || choice === "same") && lastActiveMk) return lastActiveMk;
+    return "";
+  }
+
+  function ensureMoiKhung(mkId) {
+    if (!mkId || !isThuyQuaiPond() || mixingNow || buyingNow) return false;
+    if (CC_G && CC_G.state === "fighting") return false;
+    const ph = window.PH;
+    const st = document.getElementById("cc-helper-status");
+    if (!ph || !ph.P || !ph.UI || typeof ph.UI.onAction !== "function") return false;
+    if (ph.P.ca && !ph.P.ca.active) return false;
+
+    const list = Array.isArray(ph.MOI_KHUNG) ? ph.MOI_KHUNG : [];
+    const meta = list.find((it) => it && it.id === mkId) || null;
+    const price = meta && typeof meta.gia === "number" ? meta.gia : MK_FALLBACK_PRICE[mkId] || 1000;
+    const label = (meta && meta.ten) || MK_FALLBACK_NAME[mkId] || mkId;
+
+    const getStock = () => Math.max(0, Math.floor(+(ph.P.mk && ph.P.mk[mkId]) || 0));
+    const curCau = ph.P.bowls && ph.P.bowls.cau;
+    if (curCau && curCau.mk === mkId && curCau.portions > 0) {
+      lastActiveMk = mkId;
+      return true;
+    }
+
+    if (getStock() <= 0) {
+      if ((ph.P.money || 0) < price) {
+        mixCooldownUntil = performance.now() + 20000;
+        if (st) st.textContent = `⚠️ Thiếu tiền mua ${label} (${price}k)`;
+        return false;
+      }
+      try {
+        ph.UI.onAction("kl-moi-mua", { dataset: { id: mkId } });
+      } catch {}
+    }
+
+    if (getStock() > 0) {
+      try {
+        ph.UI.onAction("kl-moi", { dataset: { id: mkId } });
+      } catch {}
+      const afterCau = ph.P.bowls && ph.P.bowls.cau;
+      if (afterCau && afterCau.mk === mkId && afterCau.portions > 0) {
+        lastActiveMk = mkId;
+        if (st) st.textContent = `✅ Đã nạp ${label} (${afterCau.portions} phần)`;
+        return true;
+      }
+    }
+
+    mixCooldownUntil = performance.now() + 15000;
+    if (st) st.textContent = `⚠️ Không nạp được ${label}`;
+    return false;
+  }
 
   function setBotBusy(kind, on) {
     if (kind === "mix") mixingNow = on;
@@ -782,10 +860,35 @@
 
   function autoMixBait(kind, onDone) {
     if (mixingNow || buyingNow) return;
-    setBotBusy("mix", true);
     const targetKind = kind === "xa" ? "xa" : "cau";
-    botLabel = targetKind === "xa" ? "🤖 Trộn mồi xả…" : "🤖 Trộn mồi câu…";
     const st = document.getElementById("cc-helper-status");
+
+    // If mixing cau and a Mồi Khủng is targeted on Hồ Thủy Quái, use direct kl-moi flow
+    if (targetKind === "cau") {
+      const wantMk = getTargetMoiKhung();
+      if (wantMk) {
+        const ok = ensureMoiKhung(wantMk);
+        if (onDone) onDone(ok);
+        return;
+      }
+      // Unmount active Mồi Khủng safely before mixing powder bait so remaining portions return to inventory
+      try {
+        if (
+          window.PH &&
+          window.PH.P &&
+          window.PH.P.bowls &&
+          window.PH.P.bowls.cau &&
+          window.PH.P.bowls.cau.mk &&
+          window.PH.UI &&
+          typeof window.PH.UI.onAction === "function"
+        ) {
+          window.PH.UI.onAction("kl-moi-cat");
+        }
+      } catch {}
+    }
+
+    setBotBusy("mix", true);
+    botLabel = targetKind === "xa" ? "🤖 Trộn mồi xả…" : "🤖 Trộn mồi câu…";
     const finish = (ok, msg) => {
       if (msg && st) st.textContent = msg;
       if (!ok && targetKind === "xa") {
@@ -806,12 +909,105 @@
       }
       mixBtn.click();
     }
-    setTimeout(() => {
-      const tab = document.querySelector(
-        `#panel-body button[data-act="mkind"][data-k="${targetKind}"]`
-      );
-      if (tab && !tab.classList.contains("good")) tab.click();
+    const baitChoice = targetKind === "cau" && typeof cfg.autoBait === "string" ? cfg.autoBait : "auto";
+
+    const runBuyAndDo = () => {
+      const activeTab = document.querySelector('#panel-body button[data-act="mkind"].good');
+      if (activeTab && activeTab.dataset && activeTab.dataset.k !== targetKind) {
+        mixCooldownUntil = performance.now() + 20000;
+        const closeBtn = document.getElementById("panel-close");
+        if (closeBtn) closeBtn.click();
+        finish(false);
+        return;
+      }
+      const buyStep = (left) => {
+        const buyMissing = document.querySelector(
+          '#panel-body button[data-act="mmuathieu"]:not([disabled])'
+        );
+        if (buyMissing && left > 0) {
+          buyMissing.click();
+          setTimeout(() => buyStep(left - 1), 130);
+          return;
+        }
+        const nextBuy = document.querySelector(
+          '#panel-body button[data-act="buying"]:not([disabled])'
+        );
+        if (nextBuy && left > 0) {
+          nextBuy.click();
+          setTimeout(() => buyStep(left - 1), 80);
+          return;
+        }
+        setTimeout(() => {
+          const doBtn =
+            document.querySelector('#panel-body button.good[data-act="mdo"]:not([disabled])') ||
+            document.querySelector('#panel-body button[data-act="mdo"]:not([disabled])');
+          if (doBtn && !doBtn.disabled) {
+            doBtn.click();
+            setTimeout(() => {
+              const closeBtn = document.getElementById("panel-close");
+              if (closeBtn) closeBtn.click();
+              finish(
+                true,
+                targetKind === "xa"
+                  ? "✅ Đã tự mua & trộn mồi xả"
+                  : "✅ Đã tự mua & trộn mồi câu"
+              );
+            }, 140);
+          } else {
+            mixCooldownUntil = performance.now() + 20000;
+            const closeBtn = document.getElementById("panel-close");
+            if (closeBtn) closeBtn.click();
+            finish(false, "⚠️ Thiếu tiền hoặc nguyên liệu");
+          }
+        }, 80);
+      };
+      buyStep(6);
+    };
+
+    const pickPresetRecipe = () => {
+      const baiTab = document.querySelector('#panel-body button[data-act="mtab"][data-v="bai"]');
+      if (baiTab && !baiTab.classList.contains("on")) baiTab.click();
       setTimeout(() => {
+        const specificIdx = baitChoice.startsWith("r:") ? baitChoice.slice(2) : "";
+        if (specificIdx) {
+          const exactBtn = document.querySelector(`#panel-body button[data-act="mrecipe"][data-i="${specificIdx}"]`);
+          if (exactBtn) {
+            exactBtn.click();
+            setTimeout(runBuyAndDo, 100);
+            return;
+          }
+          if (window.PH && window.PH.UI && typeof window.PH.UI.onAction === "function") {
+            try {
+              window.PH.UI.onAction("mrecipe", { dataset: { i: specificIdx } });
+              setTimeout(runBuyAndDo, 100);
+              return;
+            } catch {}
+          }
+          const moreBtn = document.querySelector('#panel-body button[data-act="mxemthem"]');
+          if (moreBtn) moreBtn.click();
+          const allBtn = document.querySelector('#panel-body button[data-act="mtatca"]');
+          if (allBtn) allBtn.click();
+          setTimeout(() => {
+            const btn2 = document.querySelector(`#panel-body button[data-act="mrecipe"][data-i="${specificIdx}"]`);
+            if (btn2) {
+              btn2.click();
+              setTimeout(runBuyAndDo, 100);
+              return;
+            }
+            const fallback = document.querySelector('#panel-body button[data-act="mrecipe"]');
+            if (fallback) {
+              fallback.click();
+              setTimeout(runBuyAndDo, 100);
+              return;
+            }
+            mixCooldownUntil = performance.now() + 20000;
+            const closeBtn = document.getElementById("panel-close");
+            if (closeBtn) closeBtn.click();
+            finish(false, "Không thấy bài mồi đã chọn");
+          }, 90);
+          return;
+        }
+
         const allTab = document.querySelector('#panel-body button[data-act="mca"][data-v=""]');
         const pickRecipe = () => {
           const list = Array.from(document.querySelectorAll('#panel-body button[data-act="mrecipe"]'));
@@ -836,59 +1032,52 @@
             return;
           }
           recipe.click();
-          setTimeout(() => {
-            const activeTab = document.querySelector('#panel-body button[data-act="mkind"].good');
-            if (activeTab && activeTab.dataset && activeTab.dataset.k !== targetKind) {
-              mixCooldownUntil = performance.now() + 20000;
-              const closeBtn = document.getElementById("panel-close");
-              if (closeBtn) closeBtn.click();
-              finish(false);
+          setTimeout(runBuyAndDo, 100);
+        }, !recipe && allTab ? 70 : 0);
+      }, baiTab && !baiTab.classList.contains("on") ? 70 : 0);
+    };
+
+    setTimeout(() => {
+      const tab = document.querySelector(
+        `#panel-body button[data-act="mkind"][data-k="${targetKind}"]`
+      );
+      if (tab && !tab.classList.contains("good")) tab.click();
+      setTimeout(() => {
+        if (targetKind === "cau" && baitChoice === "same") {
+          const curBowl = window.PH && window.PH.P && window.PH.P.bowls && window.PH.P.bowls.cau;
+          if (curBowl && curBowl.parts && Object.keys(curBowl.parts).length > 0) {
+            const repeatBtn = document.querySelector('#panel-body button[data-act="mlai"]');
+            if (repeatBtn) {
+              repeatBtn.click();
+              setTimeout(runBuyAndDo, 100);
               return;
             }
-            const buyStep = (left) => {
-              const buyMissing = document.querySelector(
-                '#panel-body button[data-act="mmuathieu"]:not([disabled])'
-              );
-              if (buyMissing && left > 0) {
-                buyMissing.click();
-                setTimeout(() => buyStep(left - 1), 130);
+            if (window.PH && window.PH.UI && typeof window.PH.UI.onAction === "function") {
+              try {
+                window.PH.UI.onAction("mlai");
+                setTimeout(runBuyAndDo, 100);
+                return;
+              } catch {}
+            }
+          }
+        }
+        if (targetKind === "cau" && baitChoice === "saved") {
+          const luuTab = document.querySelector('#panel-body button[data-act="mtab"][data-v="luu"]');
+          if (luuTab) {
+            if (!luuTab.classList.contains("on")) luuTab.click();
+            setTimeout(() => {
+              const savedBtn = document.querySelector('#panel-body button[data-act="mluu-dung"]');
+              if (savedBtn) {
+                savedBtn.click();
+                setTimeout(runBuyAndDo, 100);
                 return;
               }
-              const nextBuy = document.querySelector(
-                '#panel-body button[data-act="buying"]:not([disabled])'
-              );
-              if (nextBuy && left > 0) {
-                nextBuy.click();
-                setTimeout(() => buyStep(left - 1), 80);
-                return;
-              }
-              setTimeout(() => {
-                const doBtn =
-                  document.querySelector('#panel-body button.good[data-act="mdo"]:not([disabled])') ||
-                  document.querySelector('#panel-body button[data-act="mdo"]:not([disabled])');
-                if (doBtn && !doBtn.disabled) {
-                  doBtn.click();
-                  setTimeout(() => {
-                    const closeBtn = document.getElementById("panel-close");
-                    if (closeBtn) closeBtn.click();
-                    finish(
-                      true,
-                      targetKind === "xa"
-                        ? "✅ Đã tự mua & trộn mồi xả"
-                        : "✅ Đã tự mua & trộn mồi câu"
-                    );
-                  }, 140);
-                } else {
-                  mixCooldownUntil = performance.now() + 20000;
-                  const closeBtn = document.getElementById("panel-close");
-                  if (closeBtn) closeBtn.click();
-                  finish(false, "⚠️ Thiếu tiền hoặc nguyên liệu");
-                }
-              }, 80);
-            };
-            buyStep(6);
-          }, 100);
-        }, !recipe && allTab ? 70 : 0);
+              pickPresetRecipe();
+            }, 80);
+            return;
+          }
+        }
+        pickPresetRecipe();
       }, 80);
     }, 100);
   }
@@ -1180,6 +1369,13 @@
 
     if (g.state !== "hand") return;
 
+    if (isThuyQuaiPond()) {
+      const curMk = window.PH && window.PH.P && window.PH.P.bowls && window.PH.P.bowls.cau && window.PH.P.bowls.cau.mk;
+      if (curMk) lastActiveMk = curMk;
+    } else {
+      lastActiveMk = "";
+    }
+
     if (window.PH && window.PH.P && window.PH.P.ca && !window.PH.P.ca.active) {
       if (now > castCooldown) {
         castCooldown = now + 900;
@@ -1219,7 +1415,9 @@
     if (needMixKind && now > mixCooldownUntil) {
       const k = needMixKind;
       needMixKind = null;
-      if (hasEmptyBowl(k) || !document.getElementById("g-moi")?.textContent) {
+      if (k === "cau" && getTargetMoiKhung()) {
+        if (ensureMoiKhung(getTargetMoiKhung())) return;
+      } else if (hasEmptyBowl(k) || !document.getElementById("g-moi")?.textContent) {
         autoMixBait(k);
         return;
       }
@@ -1272,13 +1470,25 @@
       xaBtn.click();
     }
 
-    if (!g.xa && hasEmptyBowl("cau") && now > mixCooldownUntil) {
-      autoMixBait("cau");
-      return;
+    if (!g.xa && now > mixCooldownUntil) {
+      const wantMk = getTargetMoiKhung();
+      if (wantMk) {
+        const curCau = window.PH && window.PH.P && window.PH.P.bowls && window.PH.P.bowls.cau;
+        if (!curCau || curCau.mk !== wantMk || !(curCau.portions > 0)) {
+          ensureMoiKhung(wantMk);
+          return;
+        }
+      } else if (hasEmptyBowl("cau")) {
+        autoMixBait("cau");
+        return;
+      }
     }
 
     // Stage 5: Cast
     if (now > castCooldown && !casting) {
+      if (!g.xa && hasEmptyBowl("cau")) {
+        return;
+      }
       if (!cfg.fastOneHit && lastCatchClosedAt && now - lastCatchClosedAt < 2400) {
         return;
       }
@@ -1497,6 +1707,28 @@
         width: auto;
         border-radius: 999px;
       }
+      #cc-helper-box.stealth {
+        display: none !important;
+      }
+      #cc-helper-hint {
+        position: fixed;
+        top: max(10px, env(safe-area-inset-top));
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 99999;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(11, 20, 25, 0.92);
+        color: #e8efe9;
+        border: 1px solid rgba(95, 196, 106, 0.55);
+        font: 600 11.5px/1.3 system-ui, -apple-system, sans-serif;
+        pointer-events: none;
+        white-space: nowrap;
+        max-width: calc(100vw - 16px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+      }
       #cc-helper-head {
         display: flex;
         align-items: center;
@@ -1520,13 +1752,18 @@
       #cc-helper-box.min #cc-helper-title {
         display: none;
       }
-      #cc-helper-min {
+      .cc-h-hbtns {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      #cc-helper-min, #cc-helper-hide {
         background: rgba(255, 255, 255, 0.09);
         border: 1px solid rgba(255, 255, 255, 0.14);
         border-radius: 7px;
         color: #e8efe9;
         cursor: pointer;
-        font-size: 14px;
+        font-size: 13px;
         font-weight: 700;
         line-height: 1;
         min-width: 28px;
@@ -1625,7 +1862,7 @@
       .cc-h-tile.fast input[type="checkbox"] {
         accent-color: #f5b335;
       }
-      #cc-h-pond {
+      #cc-h-pond, #cc-h-bait {
         width: 100%;
         height: 24px;
         padding: 2px 5px;
@@ -1634,6 +1871,20 @@
         background: #142229;
         color: #e8efe9;
         font-size: 11.5px;
+      }
+      .cc-h-bait-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 7px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.045);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .cc-h-bait-row span {
+        font-size: 11px;
+        color: #b7c8be;
+        white-space: nowrap;
       }
       .cc-h-acts {
         display: grid;
@@ -1673,10 +1924,15 @@
     const box = document.createElement("div");
     box.id = "cc-helper-box";
     if (cfg.minimized) box.classList.add("min");
+    const optBait = (val, label) =>
+      `<option value="${val}" ${cfg.autoBait === val ? "selected" : ""}>${label}</option>`;
     box.innerHTML = `
       <div id="cc-helper-head">
         <span>🎣<span id="cc-helper-title"> Câu Đài Helper</span></span>
-        <button id="cc-helper-min" type="button" title="Thu gọn / Mở rộng">${cfg.minimized ? "＋" : "－"}</button>
+        <span class="cc-h-hbtns">
+          <button id="cc-helper-hide" type="button" title="Ẩn toàn bộ menu &amp; logo (mở lại: chạm 3 ngón / 3 lần góc trên-phải / phím H)">👁</button>
+          <button id="cc-helper-min" type="button" title="Thu gọn / Mở rộng">${cfg.minimized ? "＋" : "－"}</button>
+        </span>
       </div>
       <div id="cc-helper-body">
         <div class="cc-h-top">
@@ -1704,6 +1960,38 @@
               <option value="tunhien" ${cfg.autoPond === "tunhien" ? "selected" : ""}>Na Hang (200k)</option>
             </select>
           </div>
+        </div>
+        <div class="cc-h-bait-row">
+          <span>Mồi câu</span>
+          <select id="cc-h-bait">
+            ${optBait("auto", "Tự động theo hồ (giữ mồi khủng)")}
+            ${optBait("saved", "⭐ Bài đã lưu (tự pha)")}
+            ${optBait("same", "♻️ Trộn lại chậu đang dùng")}
+            <optgroup label="🐉 Mồi khủng Hồ Thủy Quái">
+              ${optBait("mk-oc", "🐚 Chùm ốc (500k · Trắm cụ)")}
+              ${optBait("mk-loc", "🐟 Cá lóc sống (800k · Lăng/Hải tượng)")}
+              ${optBait("mk-cam", "🍙 Nắm cám to (1.200k · Cá hô/Tra dầu)")}
+              ${optBait("mk-rong", "🔮 Mồi Long Châu (6.000k · Cá vương)")}
+            </optgroup>
+            <optgroup label="🎣 Bài mồi câu sẵn">
+              ${optBait("r:0", "Rô phi trời nóng")}
+              ${optBait("r:1", "Rô phi trời mát (vê)")}
+              ${optBait("r:2", "Rô phi to (nền gan)")}
+              ${optBait("r:17", "Rô phi cụ (đông lạnh gan)")}
+              ${optBait("r:18", "Rô phi cụ nóng (đông lạnh tanh)")}
+              ${optBait("r:3", "Chép cũ (nền ốc)")}
+              ${optBait("r:4", "Chép mới thả (ngũ cốc)")}
+              ${optBait("r:20", "Chép cụ (ngô hạt bọc bột)")}
+              ${optBait("r:21", "Chép cụ vê ốc")}
+              ${optBait("r:5", "Diếc mùa nóng (nhạt)")}
+              ${optBait("r:6", "Diếc nước lạnh (tanh)")}
+              ${optBait("r:7", "Diếc vê chống thè be")}
+              ${optBait("r:8", "Trắm đen (nền ốc, vê)")}
+              ${optBait("r:9", "Mè hoa (chua bông)")}
+              ${optBait("r:10", "Trắm cỏ (ngô chua)")}
+              ${optBait("r:11", "Trôi (chua mềm)")}
+            </optgroup>
+          </select>
         </div>
         <div class="cc-h-grid">
           <label class="cc-h-tile${cfg.autoHook ? " on" : ""}">
@@ -1771,6 +2059,92 @@
       clampPos();
     });
 
+    let hintTimer = 0;
+    const setMenuHidden = (hide) => {
+      menuHidden = !!hide;
+      box.classList.toggle("stealth", menuHidden);
+      const oldHint = document.getElementById("cc-helper-hint");
+      if (oldHint) oldHint.remove();
+      if (hintTimer) {
+        if (typeof clearTimeout === "function") clearTimeout(hintTimer);
+        hintTimer = 0;
+      }
+      if (menuHidden) {
+        const hint = document.createElement("div");
+        hint.id = "cc-helper-hint";
+        hint.textContent = "👁 Đã ẩn menu · Mở lại: chạm 3 ngón / 3 lần góc trên-phải / phím H";
+        document.body.appendChild(hint);
+        hintTimer = setTimeout(() => {
+          const el = document.getElementById("cc-helper-hint");
+          if (el) el.remove();
+          hintTimer = 0;
+        }, 2800);
+      } else {
+        clampPos();
+      }
+    };
+
+    const hideBtn = document.getElementById("cc-helper-hide");
+    if (hideBtn) {
+      hideBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setMenuHidden(true);
+      });
+    }
+
+    // Unhide triggers when menu + logo are stealth-hidden
+    let cornerTapCount = 0;
+    let cornerTapAt = 0;
+    window.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (!menuHidden) return;
+        const w = window.innerWidth || 0;
+        if (e.clientX >= w - 96 && e.clientY <= 96) {
+          const t = performance.now();
+          if (t - cornerTapAt <= 1100) cornerTapCount++;
+          else cornerTapCount = 1;
+          cornerTapAt = t;
+          if (cornerTapCount >= 3) {
+            cornerTapCount = 0;
+            setMenuHidden(false);
+          }
+        } else {
+          cornerTapCount = 0;
+        }
+      },
+      { capture: true, passive: true }
+    );
+    window.addEventListener(
+      "touchstart",
+      (e) => {
+        if (menuHidden && e.touches && e.touches.length === 3) {
+          setMenuHidden(false);
+        }
+      },
+      { capture: true, passive: true }
+    );
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+        const ae = document.activeElement;
+        if (
+          ae &&
+          (ae.tagName === "INPUT" ||
+            ae.tagName === "TEXTAREA" ||
+            ae.tagName === "SELECT" ||
+            ae.isContentEditable)
+        ) {
+          return;
+        }
+        if (String(e.key || "").toLowerCase() === "h") {
+          setMenuHidden(!menuHidden);
+        }
+      },
+      true
+    );
+
     const spd = document.getElementById("cc-h-spd");
     const spdVal = document.getElementById("cc-h-spd-val");
     spd.addEventListener("input", () => {
@@ -1829,6 +2203,25 @@
       });
     }
 
+    const baitSel = document.getElementById("cc-h-bait");
+    if (baitSel) {
+      baitSel.addEventListener("change", () => {
+        cfg.autoBait = baitSel.value || "auto";
+        saveCfg();
+        if (!cfg.autoBait.startsWith("mk-") && cfg.autoBait !== "auto" && cfg.autoBait !== "same") {
+          lastActiveMk = "";
+        }
+        if (cfg.autoBait.startsWith("mk-")) {
+          if (isThuyQuaiPond() && CC_G && CC_G.state === "hand") {
+            ensureMoiKhung(cfg.autoBait);
+          } else if (!isThuyQuaiPond()) {
+            const st = document.getElementById("cc-helper-status");
+            if (st) st.textContent = "ℹ️ Mồi khủng chỉ dùng ở Hồ Thủy Quái (hồ khác tự dùng mồi bột)";
+          }
+        }
+      });
+    }
+
     const clearBtn = document.getElementById("cc-h-clearbait");
     if (clearBtn) {
       clearBtn.addEventListener("click", () => {
@@ -1839,7 +2232,13 @@
           const xaBtn = document.getElementById("btn-xa");
           if (xaBtn) xaBtn.click();
         }
-        autoMixBait("cau");
+        const wantMk = getTargetMoiKhung();
+        if (wantMk) {
+          ensureMoiKhung(wantMk);
+        } else {
+          lastActiveMk = "";
+          autoMixBait("cau");
+        }
       });
     }
     const pipBtn = document.getElementById("cc-h-pip");
@@ -1851,7 +2250,8 @@
     const head = document.getElementById("cc-helper-head");
     let drag = null;
     head.addEventListener("pointerdown", (e) => {
-      if (e.target === minBtn) return;
+      if (e.target && e.target.closest && e.target.closest("#cc-helper-min, #cc-helper-hide")) return;
+      if (e.target === minBtn || e.target === hideBtn) return;
       const r = box.getBoundingClientRect();
       drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
       box.style.right = "auto";

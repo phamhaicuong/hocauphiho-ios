@@ -189,6 +189,7 @@ const sandbox = {
   setTimeout: (fn, ms) => { timeouts.push({ at: nowMs + (ms || 0), fn }); return timeouts.length; },
   setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
   clearInterval: () => {},
+  clearTimeout: () => {},
   addEventListener: () => {},
   dispatchEvent: (ev) => dispatchedKeys.push({ type: ev.type, code: ev.code, t: nowMs }),
 };
@@ -685,4 +686,248 @@ assert.strictEqual(G.xa, true, "On thidau, must enable G.xa");
   assert.strictEqual(checkGuard({ protocol: "https:", hostname: "hocauphiho.app" }, true, null), true, "Must load on normal hocauphiho.app top frame");
 }
 
-console.log("ALL 13 STATE-MACHINE & GUARD TESTS PASSED!");
+// TEST 14: Mồi Khủng Hồ Thủy Quái (mk-rong) auto-buy, equip, refill over restored klChau, and insufficient-money guard
+{
+  const actionsLog = [];
+  const s4 = Object.assign({}, sandbox, {
+    __CAUCA_HELPER_LOADED__: false,
+    localStorage: {
+      getItem: (k) =>
+        k === "cauca_helper_cfg_v1"
+          ? JSON.stringify({
+              biteSpeed: 3, autoHook: true, perfectHook: true, vipBoost: true,
+              oneHit: true, fastOneHit: false, noSnap: true, autoCast: true, autoXa: false,
+              autoBait: "mk-rong", minimized: false,
+            })
+          : null,
+      setItem: () => {},
+    },
+  });
+  const raf4 = [], iv4 = [];
+  let now4 = 5000;
+  s4.performance = { now: () => now4 };
+  s4.requestAnimationFrame = (fn) => raf4.push(fn);
+  s4.setInterval = (fn) => iv4.push(fn);
+  s4.setTimeout = () => 0;
+  s4.window = s4;
+  s4.globalThis = s4;
+  s4.PH = {
+    MOI_KHUNG: [
+      { id: "mk-oc", ten: "Chùm ốc", gia: 500, goi: 5 },
+      { id: "mk-loc", ten: "Cá lóc sống", gia: 800, goi: 5 },
+      { id: "mk-cam", ten: "Nắm cám to", gia: 1200, goi: 5 },
+      { id: "mk-rong", ten: "Mồi Long Châu", gia: 6000, goi: 5 },
+    ],
+    P: {
+      pondId: "thuyquai",
+      money: 12500,
+      leaders: 10,
+      ca: { active: true, o: 5 },
+      mk: {},
+      bowls: { cau: { parts: { nen: 4 }, portions: 12 }, xa: { portions: 5 } },
+    },
+    UI: {
+      current: null,
+      onAction(act, el) {
+        actionsLog.push({ act, id: el && el.dataset && el.dataset.id });
+        const id = el && el.dataset && el.dataset.id;
+        if (act === "kl-moi-mua" && id === "mk-rong" && s4.PH.P.money >= 6000) {
+          s4.PH.P.money -= 6000;
+          s4.PH.P.mk[id] = (s4.PH.P.mk[id] || 0) + 5;
+        } else if (act === "kl-moi" && id === "mk-rong" && (s4.PH.P.mk[id] || 0) > 0) {
+          s4.PH.P.bowls.cau = { mk: id, portions: s4.PH.P.mk[id] };
+        } else if (act === "kl-moi-cat") {
+          s4.PH.P.bowls.cau = null;
+        }
+      },
+    },
+    ThuyQuai: { laHo: () => s4.PH.P.pondId === "thuyquai" },
+  };
+  vm.runInNewContext(src, s4, { filename: "content-mk.js" });
+  const g4 = { floatX: 5, spotX: 5, state: "hand", power: 0, xa: false, fight: null, fightTime: 0 };
+  g4.tooDeep = false;
+  for (const fn of iv4) fn();
+  raf4.splice(0).forEach((fn) => fn());
+  assert.strictEqual(s4.PH.P.bowls.cau.mk, "mk-rong", "Must auto-buy and equip mk-rong even when powder bowl had portions");
+  assert.strictEqual(s4.PH.P.bowls.cau.portions, 5);
+  assert.strictEqual(s4.PH.P.money, 6500);
+  // Simulate mk-rong running out -> game restores old powder bowl (portions=12, no mk)
+  s4.PH.P.mk["mk-rong"] = 0;
+  s4.PH.P.bowls.cau = { parts: { nen: 4 }, portions: 12 };
+  now4 += 1500;
+  raf4.splice(0).forEach((fn) => fn());
+  assert.strictEqual(s4.PH.P.bowls.cau.mk, "mk-rong", "Must auto-refill mk-rong when restored powder bowl replaces empty mk");
+  assert.strictEqual(s4.PH.P.money, 500);
+  // Now money = 500 (< 6000), mk-rong runs out again -> must NOT buy/loop, sets cooldown
+  s4.PH.P.mk["mk-rong"] = 0;
+  s4.PH.P.bowls.cau = null;
+  const countBefore = actionsLog.length;
+  now4 += 1500;
+  raf4.splice(0).forEach((fn) => fn());
+  assert.strictEqual(actionsLog.length, countBefore, "Must not call kl-moi-mua when money < 6000");
+
+  // TEST 15: Conflict guard — autoBait = "mk-rong" on NON-thuyquai pond (vip) must NEVER call kl-moi-mua
+  s4.PH.P.pondId = "vip";
+  s4.PH.P.money = 50000;
+  s4.PH.P.bowls.cau = null;
+  now4 += 25000;
+  raf4.splice(0).forEach((fn) => fn());
+  assert.strictEqual(
+    actionsLog.filter((a) => a.act === "kl-moi-mua").length,
+    2,
+    "Must NEVER attempt kl-moi-mua on non-thuyquai pond (vip)"
+  );
+}
+
+// TEST 16: Specific recipe "r:8" (via PH.UI.onAction mrecipe) unmounts active mk cleanly via kl-moi-cat
+{
+  const acts6 = [];
+  const s6 = Object.assign({}, sandbox, {
+    __CAUCA_HELPER_LOADED__: false,
+    localStorage: {
+      getItem: (k) =>
+        k === "cauca_helper_cfg_v1"
+          ? JSON.stringify({
+              biteSpeed: 3, autoHook: true, perfectHook: true, vipBoost: true,
+              oneHit: true, fastOneHit: false, noSnap: true, autoCast: true, autoXa: false,
+              autoBait: "r:8", minimized: false,
+            })
+          : null,
+      setItem: () => {},
+    },
+  });
+  const raf6 = [], iv6 = [], to6 = [];
+  let now6 = 10000;
+  s6.performance = { now: () => now6 };
+  s6.requestAnimationFrame = (fn) => raf6.push(fn);
+  s6.setInterval = (fn) => iv6.push(fn);
+  s6.setTimeout = (fn, ms) => { to6.push({ at: now6 + (ms || 0), fn }); return to6.length; };
+  s6.window = s6;
+  s6.globalThis = s6;
+  s6.PH = {
+    P: { pondId: "tram", money: 5000, leaders: 10, ca: { active: true }, bowls: { cau: { mk: "mk-oc", portions: 0 }, xa: { portions: 5 } } },
+    UI: {
+      current: "mix",
+      onAction(act, el) {
+        acts6.push({ act, i: el && el.dataset && el.dataset.i });
+        if (act === "mrecipe" && el && el.dataset && el.dataset.i === "8") {
+          panelBody.children = [
+            new FakeEl("button", { dataset: { act: "mkind", k: "cau" }, className: "good" }),
+            new FakeEl("button", { dataset: { act: "mdo" }, className: "good", onClick: () => { s6.PH.P.bowls.cau = { parts: { oc: 5 }, portions: 24 }; } }),
+          ];
+        }
+      },
+    },
+  };
+  overlay.classList.remove("hidden");
+  panelBody.children = [new FakeEl("button", { dataset: { act: "mkind", k: "cau" }, className: "good" })];
+  vm.runInNewContext(src, s6, { filename: "content-r8.js" });
+  const g6 = { floatX: 5, spotX: 5, state: "hand", power: 0, xa: false, fight: null, fightTime: 0 };
+  g6.tooDeep = false;
+  for (const fn of iv6) fn();
+  // Close overlay so Stage 4 triggers autoMixBait("cau") for r:8
+  overlay.classList.add("hidden");
+  s6.PH.UI.current = null;
+  raf6.splice(0).forEach((fn) => fn());
+  // Drain timers
+  while (to6.length) {
+    to6.sort((a, b) => a.at - b.at);
+    const it = to6.shift();
+    now6 = Math.max(now6, it.at);
+    it.fn();
+  }
+  assert(acts6.some((a) => a.act === "kl-moi-cat"), "Must cleanly unmount leftover mk via kl-moi-cat before mixing powder bait");
+  assert(acts6.some((a) => a.act === "mrecipe" && a.i === "8"), "Must select exact preset recipe data-i=8 via autoBait r:8");
+  assert.strictEqual(s6.PH.P.bowls.cau.portions, 24, "Must complete mixing recipe r:8");
+}
+
+// TEST 17: Stealth Hide (👁) hides box+logo completely and unhides via triple-tap top-right, 3-finger touch, and key H
+{
+  const winListeners = {};
+  const createdById = new Map();
+  let removedHint = false;
+  const fakeBox = new FakeEl("div", { id: "cc-helper-box" });
+  const fakeHideBtn = new FakeEl("button", { id: "cc-helper-hide" });
+  const fakeMinBtn = new FakeEl("button", { id: "cc-helper-min" });
+  const fakeHead = new FakeEl("div", { id: "cc-helper-head" });
+  const fakeSpd = new FakeEl("input", { id: "cc-h-spd", value: "3" });
+  const fakeSpdVal = new FakeEl("b", { id: "cc-h-spd-val" });
+  const fakeBody = new FakeEl("body");
+  fakeBody.appendChild = (ch) => {
+    if (ch.id) createdById.set(ch.id, ch);
+    ch.remove = () => { if (ch.id === "cc-helper-hint") removedHint = true; createdById.delete(ch.id); };
+    return ch;
+  };
+  let boxCreated = false;
+  const s7 = {
+    console, Math, Date, Object, Array, String, Number, Boolean, JSON, Set, Map, RegExp, Error,
+    innerWidth: 800,
+    innerHeight: 390,
+    performance: { now: () => now7 },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    requestAnimationFrame: () => {},
+    setTimeout: (fn, ms) => { to7.push({ at: now7 + (ms || 0), fn }); return to7.length; },
+    clearTimeout: () => {},
+    setInterval: (fn) => { iv7.push(fn); return iv7.length; },
+    clearInterval: () => {},
+    addEventListener: (ev, fn) => { (winListeners[ev] = winListeners[ev] || []).push(fn); },
+    document: {
+      readyState: "complete",
+      activeElement: null,
+      body: fakeBody,
+      head: new FakeEl("head"),
+      createElement: (tag) => {
+        if (tag === "div" && !boxCreated) { boxCreated = true; return fakeBox; }
+        const e = new FakeEl(tag);
+        if (tag === "canvas") e.getContext = () => ({ fillRect() {}, strokeRect() {}, fillText() {} });
+        return e;
+      },
+      getElementById: (id) => {
+        if (id === "cc-helper-box") return createdById.get("cc-helper-box") || null;
+        if (id === "cc-helper-hide") return fakeHideBtn;
+        if (id === "cc-helper-min") return fakeMinBtn;
+        if (id === "cc-helper-head") return fakeHead;
+        if (id === "cc-h-spd") return fakeSpd;
+        if (id === "cc-h-spd-val") return fakeSpdVal;
+        if (id === "cc-helper-hint") return createdById.get("cc-helper-hint") || null;
+        return null;
+      },
+    },
+  };
+  let now7 = 1000;
+  const iv7 = [], to7 = [];
+  s7.window = s7;
+  s7.globalThis = s7;
+  vm.runInNewContext(src, s7, { filename: "content-stealth.js" });
+  iv7[0](); // creates UI & binds hide/unhide listeners
+  assert.strictEqual(fakeBox.classList.contains("stealth"), false);
+  // Click hide button -> box gets .stealth (display:none) + temporary hint created
+  fakeHideBtn.click();
+  assert.strictEqual(fakeBox.classList.contains("stealth"), true, "Hide button must add .stealth class");
+  assert(createdById.has("cc-helper-hint"), "Must show brief unhide hint");
+  // Expire 2.8s hint timer -> hint removes itself cleanly (0 trace)
+  while (to7.length) to7.shift().fn();
+  assert.strictEqual(removedHint, true, "Hint pill must auto-remove after 2.8s");
+  // Unhide #1: triple-tap top-right corner (x=760, y=30)
+  for (let i = 0; i < 3; i++) {
+    now7 += 200;
+    for (const fn of winListeners.pointerdown || []) fn({ clientX: 760, clientY: 30 });
+  }
+  assert.strictEqual(fakeBox.classList.contains("stealth"), false, "Triple-tap top-right must unhide menu");
+  // Hide again, then unhide #2: 3-finger touchstart
+  fakeHideBtn.click();
+  assert.strictEqual(fakeBox.classList.contains("stealth"), true);
+  for (const fn of winListeners.touchstart || []) fn({ touches: [{}, {}, {}] });
+  assert.strictEqual(fakeBox.classList.contains("stealth"), false, "3-finger touchstart must unhide menu");
+  // Key H ignored while typing in INPUT, toggles when not typing
+  s7.document.activeElement = { tagName: "INPUT" };
+  for (const fn of winListeners.keydown || []) fn({ key: "h" });
+  assert.strictEqual(fakeBox.classList.contains("stealth"), false, "Key H must be ignored inside INPUT");
+  s7.document.activeElement = null;
+  for (const fn of winListeners.keydown || []) fn({ key: "h" });
+  assert.strictEqual(fakeBox.classList.contains("stealth"), true, "Key H must hide menu");
+  for (const fn of winListeners.keydown || []) fn({ key: "H" });
+  assert.strictEqual(fakeBox.classList.contains("stealth"), false, "Key H must unhide menu");
+}
+
+console.log("ALL 17 STATE-MACHINE, BAIT, MOI-KHUNG & STEALTH TESTS PASSED!");
