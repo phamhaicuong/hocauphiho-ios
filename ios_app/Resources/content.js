@@ -171,13 +171,21 @@
   let lastCatchClosedAt = 0;
   let botHoldingFight = false;
 
-  function getEffectiveNhanh(f, isTQ) {
-    if (f && typeof f.nhanh === "number" && f.nhanh > 0) return f.nhanh;
-    let power = 12;
+  function getEquippedGear() {
+    let rod = null;
+    let line = null;
     try {
-      const r = window.PH && typeof window.PH.rod === "function" ? window.PH.rod() : null;
-      if (r && typeof r.power === "number" && r.power > 0) power = r.power;
+      if (window.PH) {
+        if (typeof window.PH.rod === "function") rod = window.PH.rod();
+        if (typeof window.PH.line === "function") line = window.PH.line();
+      }
     } catch {}
+    return { rod, line };
+  }
+
+  function getEffectiveNhanh(f, rod, isTQ) {
+    if (f && typeof f.nhanh === "number" && f.nhanh > 0) return f.nhanh;
+    const power = rod && typeof rod.power === "number" && rod.power > 0 ? rod.power : 12;
     const u = 1.3 * Math.pow(Math.max(1, power / 3), 0.22);
     if (isTQ) return Math.pow(u, 0.7);
     const w = Math.max(0.1, Number(f && f.w) || 0.5);
@@ -187,22 +195,64 @@
   function getTargetFightSec(f) {
     if (!f) return 3.0;
     if (typeof f.__targetFightSec === "number") return f.__targetFightSec;
+    const { rod, line } = getEquippedGear();
+    const clampVal = (v, a, b) => Math.max(a, Math.min(b, v));
+
     if (f.kl && typeof f.kl.giayDanh === "number" && f.kl.giayDanh > 0) {
-      const nhanh = getEffectiveNhanh(f, true);
-      const eff = Math.max(1.35, nhanh) * 1.65;
+      const nhanh = getEffectiveNhanh(f, rod, true);
+      const isKL = !!(rod && (/^kl-/.test(String(rod.id || "")) || rod.tamQuoc));
+      const eff = Math.max(1.2, nhanh) * (isKL ? 1.68 : 1.45);
       const base = f.kl.giayDanh / eff;
-      const sec = Math.max(35, base * (0.96 + Math.random() * 0.09));
+      const sec = Math.max(35, base * (0.96 + Math.random() * 0.08));
       f.__targetFightSec = Math.round(sec * 10) / 10;
       return f.__targetFightSec;
     }
+
     const w = Math.max(0.1, Number(f.w) || 0.5);
     const isBoss = !!f.vip;
-    const nhanh = getEffectiveNhanh(f, false);
-    const raw = 0.8 + Math.pow(w, 0.68) * 2.55;
-    const rodFactor = Math.min(1.1, Math.max(0.82, 1.6 / nhanh));
-    const scaled = raw * rodFactor * (isBoss ? 1.12 : 1.0);
+    const power = rod && typeof rod.power === "number" && rod.power > 0 ? rod.power : 14;
+    const rodK = rod && typeof rod.k === "number" && rod.k > 0 ? rod.k : 4.2;
+    const rodBrk = rod && typeof rod.brk === "number" && rod.brk > 0 ? rod.brk : 1.3;
+    const rodDieu = rod && typeof rod.dieu === "number" ? rod.dieu : 28;
+    const leader = line && typeof line.leader === "number" && line.leader > 0 ? line.leader : power;
+
+    const nhanh = getEffectiveNhanh(f, rod, false);
+    const tn = Math.min(leader, power * rodBrk * 0.85);
+    const soft = 1 - clampVal(Math.log(Math.max(1, rodK)) / Math.log(4.2), 0, 1);
+    const stiffMult = 1 - 0.3 * soft;
+    const dieuMult = rodDieu === 19 ? 1.04 : rodDieu === 37 ? 0.96 : 1.0;
+    const liftMult = clampVal(Math.pow(power / 16, 0.3), 1, 1.6);
+
+    const cap =
+      typeof f.cap === "number" && f.cap > 0
+        ? f.cap
+        : (1.25 * (1 + 0.45 * Math.log(1 + w)) * (1 + 0.08 * Math.log(1 + w)) * Math.pow(Math.max(1, Math.min(w, 6) / 1.5), 0.2)) * (isBoss ? 1.25 : 1);
+    const pullBase =
+      typeof f.pullBase === "number" && f.pullBase > 0
+        ? f.pullBase
+        : (1.5 * 0.718 * Math.pow(w, 0.55) + 0.04) * (isBoss ? 1.2 : 1);
+
+    const maxDragX = 1.05 * Math.sqrt(liftMult);
+    const xRatio = clampVal(Math.min((tn * 0.78) / Math.max(0.15, pullBase), maxDragX), 0.45, maxDragX);
+    const drainPerSec =
+      (0.68 *
+        (0.008 + 0.036 * xRatio * 1.15) *
+        1.15 *
+        (1 + 1.4 * 0.45 * Math.min(1, xRatio)) /
+        Math.max(0.4, cap)) *
+      nhanh *
+      stiffMult *
+      dieuMult;
+
+    const spId = f.sp && f.sp.id ? f.sp.id : "";
+    const isSurfaceTiny = w <= 1.0 && (spId === "rophi" || spId === "dieuhong" || spId === "diec");
+    const isBig = !!(f.loi || w >= 10);
+    const need = (isBig ? 0.38 : 0.25) * (isBoss ? 1.15 : 1.0) * (isSurfaceTiny ? 0.65 : 1.0);
+    const travel = 0.7 + Math.min(1.8, Math.sqrt(w) * 0.32) / Math.sqrt(liftMult);
+    const raw = travel + need / Math.max(0.005, drainPerSec);
+    const floor = Math.max(1.9, 0.6 + Math.pow(w, 0.56) * 1.45);
     const jitter = Math.random() * Math.min(1.4, 0.25 + Math.sqrt(w) * 0.12);
-    const sec = Math.min(55, Math.max(1.9, scaled + jitter));
+    const sec = clampVal(Math.max(raw, floor) + jitter, 1.9, 60);
     f.__targetFightSec = Math.round(sec * 10) / 10;
     return f.__targetFightSec;
   }
