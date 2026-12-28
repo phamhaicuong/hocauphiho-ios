@@ -168,6 +168,14 @@
   let lastAutoCastAt = 0;
   let waitingSince = 0;
   let chargingSince = 0;
+  let castTargetPower = 0;
+  let chargeTimeout = 1600;
+  let waitCheckDelay = 1500;
+  let offSpotThresh = 0.65;
+  let postCatchDelay = 2400;
+  let xaFoodLow = 1.05 + Math.random() * 0.30;
+  let xaFoodHigh = 4.30 + Math.random() * 0.40;
+  let castQj = 0, castLineVis = 0, castHookTake = 0;
   let releaseCooldown = 0;
   let netCooldown = 0;
   let xaHoldSince = 0;
@@ -340,11 +348,13 @@
           this.kl.sapNhay = 0;
           this.kl.toiKhe = null;
         }
-        if (typeof this.lat === "number" && Math.abs(this.lat) > 0.9) {
-          this.lat = Math.sign(this.lat) * 0.9;
+        const latCap = this.__latCap || (this.__latCap = 0.84 + Math.random() * 0.06);
+        if (typeof this.lat === "number" && Math.abs(this.lat) > latCap) {
+          this.lat = Math.sign(this.lat) * latCap;
         }
-        if (typeof this.arm === "number" && this.arm < 0.8) {
-          this.arm = 0.8;
+        const armFloor = this.__armFloor || (this.__armFloor = 0.78 + Math.random() * 0.06);
+        if (typeof this.arm === "number" && this.arm < armFloor) {
+          this.arm = armFloor;
         }
         if (Array.isArray(res) && res.length) {
           return res.filter(
@@ -376,7 +386,8 @@
     if (CC_G.rig && CC_G.rig.kind === "xa") return;
     const s = CC_Pond.suitor;
     const act = s && s.acts && s.acts[s.i];
-    if (s && !s.lineOnly && act && act.mouth && (s.t >= 0.07 || act.dur <= 0.12)) {
+    const hookT = s ? (s.__hookT || (s.__hookT = 0.06 + Math.random() * 0.04)) : 0.07;
+    if (s && !s.lineOnly && act && act.mouth && (s.t >= hookT || act.dur <= 0.12)) {
       hookCooldown = now + rj(450, 0.10);
       fireSpace(true);
       setTimeout(() => fireSpace(false), rjI(25, 0.15));
@@ -391,17 +402,16 @@
       const origCaToi = CC_Pond.caToi.bind(CC_Pond);
       CC_Pond.caToi = function (dt, ctx, l, c) {
         if (cfg.vipBoost) {
-          const qj = 2.15 + Math.random() * 0.15;
           CC_Pond.spook = 0;
-          CC_Pond.q = qj;
-          if (CC_G) CC_G.q = qj;
+          CC_Pond.q = castQj || 2.2;
+          if (CC_G) CC_G.q = castQj || 2.2;
           if (!(cfg.autoCast && cfg.autoXa) && (CC_Pond.food || 0) < 5) CC_Pond.food = 4.9 + Math.random() * 0.2;
           if ((CC_Pond.wave || 0) < 2) CC_Pond.wave = 1.95 + Math.random() * 0.15;
           if ((CC_Pond.fish || 0) < 3) CC_Pond.fish = 2.9 + Math.random() * 0.2;
           if (ctx && typeof ctx === "object") {
-            ctx.lineVis = 0.05;
-            ctx.hookTake = 1.5;
-            ctx.q = qj;
+            ctx.lineVis = castLineVis || 0.05;
+            ctx.hookTake = castHookTake || 1.5;
+            ctx.q = castQj || 2.2;
           }
         }
         if (cfg.biteSpeed > 1) {
@@ -419,12 +429,11 @@
       const origUpdate = CC_Pond.update.bind(CC_Pond);
       CC_Pond.update = function (dt, ctx) {
         if (cfg.vipBoost && ctx && typeof ctx === "object") {
-          const qj = 2.15 + Math.random() * 0.15;
-          ctx.lineVis = 0.05;
-          ctx.hookTake = 1.5;
-          ctx.q = qj;
-          CC_Pond.q = qj;
-          if (CC_G) CC_G.q = qj;
+          ctx.lineVis = castLineVis || 0.05;
+          ctx.hookTake = castHookTake || 1.5;
+          ctx.q = castQj || 2.2;
+          CC_Pond.q = castQj || 2.2;
+          if (CC_G) CC_G.q = castQj || 2.2;
         }
         let scaledDt = dt;
         const s = CC_Pond.suitor;
@@ -454,7 +463,7 @@
       CC_Pond.hookChance = function (sp, w, act, t, isXa) {
         const res = origHookChance(sp, w, act, t, isXa);
         if (cfg.perfectHook && act && act.mouth && !isXa && res) {
-          res.p = 0.99 + Math.random() * 0.01;
+          res.p = 1;
           res.early = false;
           res.late = false;
         }
@@ -1163,10 +1172,15 @@
       casting = false;
     }
     if (g.state === "charging") {
-      if (!chargingSince) chargingSince = now;
-      if ((g.power >= 0.76 || now - chargingSince > 1600) && now > releaseCooldown) {
+      if (!chargingSince) {
+        chargingSince = now;
+        castTargetPower = 0.71 + Math.random() * 0.13;
+        chargeTimeout = rj(1600, 0.10);
+      }
+      if ((g.power >= (castTargetPower || 0.76) || now - chargingSince > chargeTimeout) && now > releaseCooldown) {
         casting = false;
         chargingSince = 0;
+        castTargetPower = 0;
         lastAutoCastAt = now;
         releaseCooldown = now + rj(350, 0.10);
         if (CC_Game && CC_Game.input) CC_Game.input.down = true;
@@ -1175,12 +1189,13 @@
       return;
     }
     chargingSince = 0;
+    castTargetPower = 0;
     if (g.state === "flying" && g.fly && typeof g.spotX === "number") {
-      g.fly.x1 = g.spotX + (Math.random() * 2 - 1) * 0.001;
+      g.fly.x1 = g.spotX + (Math.random() * 2 - 1) * 0.02;
       return;
     }
     if (g.state === "sinking" && now - lastAutoCastAt < 4000 && typeof g.spotX === "number") {
-      g.floatX = g.spotX + (Math.random() * 2 - 1) * 0.001;
+      g.floatX = g.spotX + (Math.random() * 2 - 1) * 0.02;
       return;
     }
 
@@ -1226,6 +1241,7 @@
         if (btn) {
           castCooldown = now + rj(350, 0.10);
           lastCatchClosedAt = now;
+          postCatchDelay = rj(2400, 0.15);
           btn.click();
         }
         return;
@@ -1280,7 +1296,8 @@
           if (stEl) stEl.textContent = `⚠️ Chưa đủ tiền mua vé (${pid})`;
           return;
         }
-        const pickBtn = document.querySelector('#panel-body button[data-act="pick"]');
+        const picks = document.querySelectorAll('#panel-body button[data-act="pick"]:not([disabled])');
+        const pickBtn = picks.length ? picks[Math.floor(Math.random() * picks.length)] : null;
         if (pickBtn) {
           castCooldown = now + rj(700, 0.10);
           pickBtn.click();
@@ -1308,7 +1325,7 @@
     if (g.state === "waiting") {
       if (now <= castCooldown) return;
       if (g.rig && g.rig.kind === "xa") {
-        if (now - waitingSince >= 1500) {
+        if (now - waitingSince >= waitCheckDelay) {
           xaCastCount++;
           needXa = false;
           xaCooldownUntil = now + rj(30000, 0.10);
@@ -1319,11 +1336,11 @@
         }
         return;
       }
-      if (!(CC_Pond && CC_Pond.suitor) && now - waitingSince >= 1500) {
+      if (!(CC_Pond && CC_Pond.suitor) && now - waitingSince >= waitCheckDelay) {
         const rig = g.rig;
         const flungOff = !!(rig && rig.baitLeft && rig.baitLeft[0] <= 0 && rig.baitLeft[1] <= 0);
         const dissolved = !!(rig && rig.baits && rig.baits[0] + rig.baits[1] <= 0.0039);
-        const offSpot = Math.abs((g.floatX || 0) - (g.spotX || 0)) > 0.65;
+        const offSpot = Math.abs((g.floatX || 0) - (g.spotX || 0)) > offSpotThresh;
         if (g.sol && g.sol.leadOnBottom && stEl) {
           stEl.textContent = "⚠️ Chì nằm đáy — bấm C giảm độ sâu phao";
         }
@@ -1354,7 +1371,7 @@
       }
       if (phase === "SAN_SANG" || phase === "LAY_LUC") {
         const foodNow = CC_Pond ? CC_Pond.food || 0 : 0;
-        if (!cfg.autoXa || !needXa || xaThiaThrows >= 2 || (xaThiaThrows >= 1 && foodNow >= 2.0)) {
+        if (!cfg.autoXa || !needXa || xaThiaThrows >= 2 || (xaThiaThrows >= 1 && foodNow >= rj(2.0, 0.10))) {
           xaHoldSince = 0;
           xaThiaThrows = 0;
           needXa = false;
@@ -1365,7 +1382,7 @@
           xaThiaThrows++;
           xaHoldSince = now;
           if (stEl) stEl.textContent = `🤖 Xả ổ chuẩn tâm (${xaThiaThrows})…`;
-          try { xaApi.nem(0.78); } catch {}
+          try { xaApi.nem(Math.round((0.72 + Math.random() * 0.12) * 100) / 100); } catch {}
         }
       }
       return;
@@ -1395,16 +1412,18 @@
     }
 
     if (cfg.autoXa && !needXa && now > xaCooldownUntil && CC_Pond) {
-      if ((CC_Pond.food || 0) < 1.2) {
+      if ((CC_Pond.food || 0) < xaFoodLow) {
         needXa = true;
         xaCastCount = 0;
         xaThiaThrows = 0;
+        xaFoodLow = 1.05 + Math.random() * 0.30;
       }
     }
-    if (needXa && CC_Pond && (CC_Pond.food || 0) >= 4.5) {
+    if (needXa && CC_Pond && (CC_Pond.food || 0) >= xaFoodHigh) {
       needXa = false;
       xaCastCount = 0;
       xaThiaThrows = 0;
+      xaFoodHigh = 4.30 + Math.random() * 0.40;
     }
 
     if (!needLeaders && window.PH && window.PH.P && typeof window.PH.P.leaders === "number" && window.PH.P.leaders <= 0) {
@@ -1494,7 +1513,7 @@
       if (!g.xa && hasEmptyBowl("cau")) {
         return;
       }
-      if (!cfg.fastOneHit && lastCatchClosedAt && now - lastCatchClosedAt < 2400) {
+      if (!cfg.fastOneHit && lastCatchClosedAt && now - lastCatchClosedAt < postCatchDelay) {
         return;
       }
       if (g.tooDeep) {
@@ -1503,6 +1522,9 @@
       }
       casting = true;
       castCooldown = now + rj(900, 0.10);
+      castQj = 2.15 + Math.random() * 0.15;
+      castLineVis = 0.045 + Math.random() * 0.012;
+      castHookTake = 1.45 + Math.random() * 0.10;
       fireSpace(true);
       setTimeout(() => {
         if (casting || (CC_G && CC_G.state === "charging")) {
@@ -1531,7 +1553,11 @@
 
       if (g.state !== lastState) {
         if (g.state === "fighting") fightEnterAt = now;
-        if (g.state === "waiting") waitingSince = now;
+        if (g.state === "waiting") {
+          waitingSince = now;
+          waitCheckDelay = rj(1500, 0.15);
+          offSpotThresh = 0.60 + Math.random() * 0.12;
+        }
         lastState = g.state;
       }
 
@@ -1581,7 +1607,8 @@
           f.crack = 0;
           f.votTruot = 0;
           f.quayT = 0;
-          if (typeof f.arm === "number" && f.arm < 0.8) f.arm = 0.8;
+          const armFloor = f.__armFloor || (f.__armFloor = 0.78 + Math.random() * 0.06);
+          if (typeof f.arm === "number" && f.arm < armFloor) f.arm = armFloor;
           if (f.loi) {
             f.loi.bao = 0;
             f.loi.t = 0;
@@ -1591,22 +1618,25 @@
             f.kl.nhayT = 0;
             f.kl.sapNhay = 0;
           }
-          if (typeof f.lat === "number" && Math.abs(f.lat) > 0.9) {
-            f.lat = Math.sign(f.lat) * 0.9;
+          const latCap = f.__latCap || (f.__latCap = 0.84 + Math.random() * 0.06);
+          if (typeof f.lat === "number" && Math.abs(f.lat) > latCap) {
+            f.lat = Math.sign(f.lat) * latCap;
           }
         }
         if (cfg.fastOneHit) {
           if (CC_Game && CC_Game.input) {
             const isAim = !!(window.PH && window.PH.P && window.PH.P.fightCtl === "aim");
             if (isAim) {
-              CC_Game.input.aim = (72 * Math.PI) / 180;
+              const aimDeg = f.__aimDeg || (f.__aimDeg = 68 + Math.random() * 8);
+              CC_Game.input.aim = (aimDeg * Math.PI) / 180;
             } else {
               CC_Game.input.holdKey = true;
               CC_Game.input.carryUntil = 0;
             }
             botHoldingFight = true;
           }
-          if ((g.fightTime || 0) >= 1.6) {
+          const fastSec = f.__fastNetSec || (f.__fastNetSec = 1.45 + Math.random() * 0.18);
+          if ((g.fightTime || 0) >= fastSec) {
             f.landable = true;
             f.stamina = 0;
             f.fx = 1.2;
@@ -1622,7 +1652,8 @@
           if (CC_Game && CC_Game.input) {
             const isAim = !!(window.PH && window.PH.P && window.PH.P.fightCtl === "aim");
             if (isAim) {
-              CC_Game.input.aim = (72 * Math.PI) / 180;
+              const aimDeg = f.__aimDeg || (f.__aimDeg = 68 + Math.random() * 8);
+              CC_Game.input.aim = (aimDeg * Math.PI) / 180;
             } else {
               CC_Game.input.holdKey = true;
               CC_Game.input.carryUntil = 0;
@@ -1640,7 +1671,7 @@
             f.latV = 0;
             callNet();
           } else {
-            const targetStam = Math.max(0.08, 1 - ft / targetSec);
+            const targetStam = Math.max(rj(0.08, 0.20), 1 - ft / targetSec);
             if (typeof f.stamina === "number" && f.stamina > targetStam) {
               f.stamina = Math.max(targetStam, f.stamina - rj(0.012, 0.15));
             }
