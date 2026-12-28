@@ -454,7 +454,7 @@ assert.strictEqual(dispatchedKeys[1].type, "keyup", "Should release Space at pow
 G.state = "flying";
 G.fly.x1 = 2.0;
 stepTick(50);
-assert.strictEqual(G.fly.x1, 5.0, "Should snap fly.x1 to spotX");
+assert(Math.abs(G.fly.x1 - 5.0) <= 0.001, "Should snap fly.x1 within +-0.001 of spotX, got " + G.fly.x1);
 
 // TEST 9: Rod-aware timed-netting (weak 2H rod vs strong 90H Chí Tôn on normal, VIP & Hồ Thủy Quái)
 G.state = "fighting";
@@ -612,7 +612,7 @@ assert.strictEqual(G.xa, true, "On thidau, must enable G.xa");
   // Tick at 1.0s (< 1.6s) -> drains stamina by 0.03, does not net yet
   raf2.splice(0).forEach((fn) => fn());
   assert.strictEqual(fastNetCalls, 0, "fastOneHit must not net before 1.6s");
-  assert(fFast.stamina <= 0.871 && fFast.stamina >= 0.869, "fastOneHit must drain stamina by 0.03 per tick before 1.6s");
+  assert(fFast.stamina <= 0.875 && fFast.stamina >= 0.865, "fastOneHit must drain stamina by ~0.03 (+-15%) per tick before 1.6s");
   // Tick at 1.6s with #ct-hop open -> must NOT net while human check open
   g2.fightTime = 1.65;
   ctHop.hidden = false;
@@ -658,7 +658,7 @@ assert.strictEqual(G.xa, true, "On thidau, must enable G.xa");
   g3.tooDeep = false;
   for (const fn of iv3) fn();
   raf3.splice(0).forEach((fn) => fn());
-  assert(g3.fight.stamina <= 0.486 && g3.fight.stamina >= 0.484, "noSnap-only must drain stamina by 0.015 when holding");
+  assert(g3.fight.stamina <= 0.488 && g3.fight.stamina >= 0.482, "noSnap-only must drain stamina by ~0.015 (+-15%) when holding");
   assert.strictEqual(gm3.input.holdKey, false, "noSnap-only must not hijack holdKey");
 }
 

@@ -54,6 +54,9 @@
     } catch {}
   };
 
+  const rj  = (b, p = 0.10) => b * (1 + (Math.random() * 2 - 1) * p);
+  const rjI = (b, p = 0.10) => Math.max(1, Math.round(rj(b, p)));
+
   // Capture internal IIFE objects (CC is not exposed on window)
   let CC_Pond = null;
   let CC_Game = null;
@@ -204,7 +207,7 @@
       const isKL = !!(rod && (/^kl-/.test(String(rod.id || "")) || rod.tamQuoc));
       const eff = Math.max(1.2, nhanh) * (isKL ? 2.30 : 1.95);
       const base = f.kl.giayDanh / eff;
-      const sec = Math.max(35, base * (0.96 + Math.random() * 0.08));
+      const sec = Math.max(35, base * (0.95 + Math.random() * 0.10));
       f.__targetFightSec = Math.round(sec * 10) / 10;
       return f.__targetFightSec;
     }
@@ -252,7 +255,7 @@
     const travel = 0.7 + Math.min(1.8, Math.sqrt(w) * 0.32) / Math.sqrt(liftMult);
     const raw = travel + need / Math.max(0.005, drainPerSec);
     const floor = Math.max(1.9, 0.6 + Math.pow(w, 0.56) * 1.45);
-    const jitter = Math.random() * Math.min(1.4, 0.25 + Math.sqrt(w) * 0.12);
+    const jitter = Math.random() * Math.min(1.6, 0.30 + Math.sqrt(w) * 0.13);
     const sec = clampVal(Math.max(raw, floor) + jitter, 1.9, 60);
     f.__targetFightSec = Math.round(sec * 10) / 10;
     return f.__targetFightSec;
@@ -374,9 +377,9 @@
     const s = CC_Pond.suitor;
     const act = s && s.acts && s.acts[s.i];
     if (s && !s.lineOnly && act && act.mouth && (s.t >= 0.07 || act.dur <= 0.12)) {
-      hookCooldown = now + 450;
+      hookCooldown = now + rj(450, 0.10);
       fireSpace(true);
-      setTimeout(() => fireSpace(false), 25);
+      setTimeout(() => fireSpace(false), rjI(25, 0.15));
     }
   }
 
@@ -388,24 +391,25 @@
       const origCaToi = CC_Pond.caToi.bind(CC_Pond);
       CC_Pond.caToi = function (dt, ctx, l, c) {
         if (cfg.vipBoost) {
+          const qj = 2.15 + Math.random() * 0.15;
           CC_Pond.spook = 0;
-          CC_Pond.q = 2.2;
-          if (CC_G) CC_G.q = 2.2;
-          if (!(cfg.autoCast && cfg.autoXa) && (CC_Pond.food || 0) < 5) CC_Pond.food = 5;
-          if ((CC_Pond.wave || 0) < 2) CC_Pond.wave = 2;
-          if ((CC_Pond.fish || 0) < 3) CC_Pond.fish = 3;
+          CC_Pond.q = qj;
+          if (CC_G) CC_G.q = qj;
+          if (!(cfg.autoCast && cfg.autoXa) && (CC_Pond.food || 0) < 5) CC_Pond.food = 4.9 + Math.random() * 0.2;
+          if ((CC_Pond.wave || 0) < 2) CC_Pond.wave = 1.95 + Math.random() * 0.15;
+          if ((CC_Pond.fish || 0) < 3) CC_Pond.fish = 2.9 + Math.random() * 0.2;
           if (ctx && typeof ctx === "object") {
             ctx.lineVis = 0.05;
             ctx.hookTake = 1.5;
-            ctx.q = 2.2;
+            ctx.q = qj;
           }
         }
         if (cfg.biteSpeed > 1) {
           CC_Pond.spook = 0;
-          if (!(cfg.autoCast && cfg.autoXa) && (CC_Pond.food || 0) < 2.5) CC_Pond.food = 2.5;
-          if ((CC_Pond.wave || 0) < 1.8) CC_Pond.wave = 1.8;
-          if ((CC_Pond.fish || 0) < 2.5) CC_Pond.fish = 2.5;
-          return origCaToi(Math.min(15, dt * cfg.biteSpeed * 6), ctx, l, c);
+          if (!(cfg.autoCast && cfg.autoXa) && (CC_Pond.food || 0) < 2.5) CC_Pond.food = 2.45 + Math.random() * 0.1;
+          if ((CC_Pond.wave || 0) < 1.8) CC_Pond.wave = 1.75 + Math.random() * 0.1;
+          if ((CC_Pond.fish || 0) < 2.5) CC_Pond.fish = 2.45 + Math.random() * 0.1;
+          return origCaToi(Math.min(15, dt * cfg.biteSpeed * rj(6, 0.05)), ctx, l, c);
         }
         return origCaToi(dt, ctx, l, c);
       };
@@ -415,11 +419,12 @@
       const origUpdate = CC_Pond.update.bind(CC_Pond);
       CC_Pond.update = function (dt, ctx) {
         if (cfg.vipBoost && ctx && typeof ctx === "object") {
+          const qj = 2.15 + Math.random() * 0.15;
           ctx.lineVis = 0.05;
           ctx.hookTake = 1.5;
-          ctx.q = 2.2;
-          CC_Pond.q = 2.2;
-          if (CC_G) CC_G.q = 2.2;
+          ctx.q = qj;
+          CC_Pond.q = qj;
+          if (CC_G) CC_G.q = qj;
         }
         let scaledDt = dt;
         const s = CC_Pond.suitor;
@@ -433,7 +438,7 @@
         ) {
           const waitingAsync = !!(act && act.nmCho);
           if (!waitingAsync) {
-            scaledDt = Math.min(0.4, dt * cfg.biteSpeed);
+            scaledDt = Math.min(0.4, dt * cfg.biteSpeed * rj(1, 0.05));
           }
         }
         const res = origUpdate(scaledDt, ctx);
@@ -449,7 +454,7 @@
       CC_Pond.hookChance = function (sp, w, act, t, isXa) {
         const res = origHookChance(sp, w, act, t, isXa);
         if (cfg.perfectHook && act && act.mouth && !isXa && res) {
-          res.p = 1;
+          res.p = 0.99 + Math.random() * 0.01;
           res.early = false;
           res.late = false;
         }
@@ -474,7 +479,7 @@
     if (window.PH && window.PH.KeoDay && typeof window.PH.KeoDay.dangTha === "function" && window.PH.KeoDay.dangTha()) {
       return;
     }
-    netCooldown = now + 260;
+    netCooldown = now + rj(260, 0.10);
     if (CC_Game && typeof CC_Game.net === "function") {
       CC_Game.net();
       return;
@@ -725,7 +730,7 @@
 
     if (getStock() <= 0) {
       if ((ph.P.money || 0) < price) {
-        mixCooldownUntil = performance.now() + 20000;
+        mixCooldownUntil = performance.now() + rj(20000, 0.10);
         if (st) st.textContent = `⚠️ Thiếu tiền mua ${label} (${price}k)`;
         return false;
       }
@@ -746,7 +751,7 @@
       }
     }
 
-    mixCooldownUntil = performance.now() + 15000;
+    mixCooldownUntil = performance.now() + rj(15000, 0.10);
     if (st) st.textContent = `⚠️ Không nạp được ${label}`;
     return false;
   }
@@ -797,7 +802,7 @@
             return;
           }
         } else {
-          leaderCooldownUntil = performance.now() + 20000;
+          leaderCooldownUntil = performance.now() + rj(20000, 0.10);
           if (st) st.textContent = "⚠️ Không đủ tiền mua thẻo";
           setBotBusy("buy", false);
           botLabel = "";
@@ -817,7 +822,7 @@
         buyBtn.click();
         if (st) st.textContent = "✅ Đã mua thêm 10 thẻo";
       } else {
-        leaderCooldownUntil = performance.now() + 20000;
+        leaderCooldownUntil = performance.now() + rj(20000, 0.10);
         if (st) st.textContent = "⚠️ Không đủ tiền mua thẻo";
       }
       setTimeout(() => {
@@ -825,8 +830,8 @@
         if (closeBtn) closeBtn.click();
         setBotBusy("buy", false);
         botLabel = "";
-      }, 150);
-    }, 150);
+      }, rjI(150, 0.10));
+    }, rjI(150, 0.10));
   }
 
   function hasEmptyBowl(kind) {
@@ -894,7 +899,7 @@
       if (!ok && targetKind === "xa") {
         needXa = false;
         xaCastCount = 0;
-        xaCooldownUntil = performance.now() + 30000;
+        xaCooldownUntil = performance.now() + rj(30000, 0.10);
       }
       setBotBusy("mix", false);
       botLabel = "";
@@ -914,7 +919,7 @@
     const runBuyAndDo = () => {
       const activeTab = document.querySelector('#panel-body button[data-act="mkind"].good');
       if (activeTab && activeTab.dataset && activeTab.dataset.k !== targetKind) {
-        mixCooldownUntil = performance.now() + 20000;
+        mixCooldownUntil = performance.now() + rj(20000, 0.10);
         const closeBtn = document.getElementById("panel-close");
         if (closeBtn) closeBtn.click();
         finish(false);
@@ -926,7 +931,7 @@
         );
         if (buyMissing && left > 0) {
           buyMissing.click();
-          setTimeout(() => buyStep(left - 1), 130);
+          setTimeout(() => buyStep(left - 1), rjI(130, 0.10));
           return;
         }
         const nextBuy = document.querySelector(
@@ -934,7 +939,7 @@
         );
         if (nextBuy && left > 0) {
           nextBuy.click();
-          setTimeout(() => buyStep(left - 1), 80);
+          setTimeout(() => buyStep(left - 1), rjI(80, 0.10));
           return;
         }
         setTimeout(() => {
@@ -952,14 +957,14 @@
                   ? "✅ Đã tự mua & trộn mồi xả"
                   : "✅ Đã tự mua & trộn mồi câu"
               );
-            }, 140);
+            }, rjI(140, 0.10));
           } else {
-            mixCooldownUntil = performance.now() + 20000;
+            mixCooldownUntil = performance.now() + rj(20000, 0.10);
             const closeBtn = document.getElementById("panel-close");
             if (closeBtn) closeBtn.click();
             finish(false, "⚠️ Thiếu tiền hoặc nguyên liệu");
           }
-        }, 80);
+        }, rjI(80, 0.10));
       };
       buyStep(6);
     };
@@ -973,13 +978,13 @@
           const exactBtn = document.querySelector(`#panel-body button[data-act="mrecipe"][data-i="${specificIdx}"]`);
           if (exactBtn) {
             exactBtn.click();
-            setTimeout(runBuyAndDo, 100);
+            setTimeout(runBuyAndDo, rjI(100, 0.10));
             return;
           }
           if (window.PH && window.PH.UI && typeof window.PH.UI.onAction === "function") {
             try {
               window.PH.UI.onAction("mrecipe", { dataset: { i: specificIdx } });
-              setTimeout(runBuyAndDo, 100);
+              setTimeout(runBuyAndDo, rjI(100, 0.10));
               return;
             } catch {}
           }
@@ -991,20 +996,20 @@
             const btn2 = document.querySelector(`#panel-body button[data-act="mrecipe"][data-i="${specificIdx}"]`);
             if (btn2) {
               btn2.click();
-              setTimeout(runBuyAndDo, 100);
+              setTimeout(runBuyAndDo, rjI(100, 0.10));
               return;
             }
             const fallback = document.querySelector('#panel-body button[data-act="mrecipe"]');
             if (fallback) {
               fallback.click();
-              setTimeout(runBuyAndDo, 100);
+              setTimeout(runBuyAndDo, rjI(100, 0.10));
               return;
             }
-            mixCooldownUntil = performance.now() + 20000;
+            mixCooldownUntil = performance.now() + rj(20000, 0.10);
             const closeBtn = document.getElementById("panel-close");
             if (closeBtn) closeBtn.click();
             finish(false, "Không thấy bài mồi đã chọn");
-          }, 90);
+          }, rjI(90, 0.10));
           return;
         }
 
@@ -1025,16 +1030,16 @@
         setTimeout(() => {
           recipe = pickRecipe();
           if (!recipe) {
-            mixCooldownUntil = performance.now() + 20000;
+            mixCooldownUntil = performance.now() + rj(20000, 0.10);
             const closeBtn = document.getElementById("panel-close");
             if (closeBtn) closeBtn.click();
             finish(false, `Không thấy bài ${targetKind === "xa" ? "xả" : "câu"}`);
             return;
           }
           recipe.click();
-          setTimeout(runBuyAndDo, 100);
-        }, !recipe && allTab ? 70 : 0);
-      }, baiTab && !baiTab.classList.contains("on") ? 70 : 0);
+          setTimeout(runBuyAndDo, rjI(100, 0.10));
+        }, !recipe && allTab ? rjI(70, 0.10) : 0);
+      }, baiTab && !baiTab.classList.contains("on") ? rjI(70, 0.10) : 0);
     };
 
     setTimeout(() => {
@@ -1049,13 +1054,13 @@
             const repeatBtn = document.querySelector('#panel-body button[data-act="mlai"]');
             if (repeatBtn) {
               repeatBtn.click();
-              setTimeout(runBuyAndDo, 100);
+              setTimeout(runBuyAndDo, rjI(100, 0.10));
               return;
             }
             if (window.PH && window.PH.UI && typeof window.PH.UI.onAction === "function") {
               try {
                 window.PH.UI.onAction("mlai");
-                setTimeout(runBuyAndDo, 100);
+                setTimeout(runBuyAndDo, rjI(100, 0.10));
                 return;
               } catch {}
             }
@@ -1069,17 +1074,17 @@
               const savedBtn = document.querySelector('#panel-body button[data-act="mluu-dung"]');
               if (savedBtn) {
                 savedBtn.click();
-                setTimeout(runBuyAndDo, 100);
+                setTimeout(runBuyAndDo, rjI(100, 0.10));
                 return;
               }
               pickPresetRecipe();
-            }, 80);
+            }, rjI(80, 0.10));
             return;
           }
         }
         pickPresetRecipe();
-      }, 80);
-    }, 100);
+      }, rjI(80, 0.10));
+    }, rjI(100, 0.10));
   }
 
   function hasMissingXaBowl() {
@@ -1124,7 +1129,7 @@
         if (t.includes("ổ đã đủ mồi")) {
           needXa = false;
           xaCastCount = 0;
-          xaCooldownUntil = now + 60000;
+          xaCooldownUntil = now + rj(60000, 0.10);
         }
         if (t.includes("hết thẻo buộc sẵn")) {
           needLeaders = true;
@@ -1163,7 +1168,7 @@
         casting = false;
         chargingSince = 0;
         lastAutoCastAt = now;
-        releaseCooldown = now + 350;
+        releaseCooldown = now + rj(350, 0.10);
         if (CC_Game && CC_Game.input) CC_Game.input.down = true;
         fireSpace(false);
       }
@@ -1171,11 +1176,11 @@
     }
     chargingSince = 0;
     if (g.state === "flying" && g.fly && typeof g.spotX === "number") {
-      g.fly.x1 = g.spotX;
+      g.fly.x1 = g.spotX + (Math.random() * 2 - 1) * 0.001;
       return;
     }
     if (g.state === "sinking" && now - lastAutoCastAt < 4000 && typeof g.spotX === "number") {
-      g.floatX = g.spotX;
+      g.floatX = g.spotX + (Math.random() * 2 - 1) * 0.001;
       return;
     }
 
@@ -1190,7 +1195,7 @@
     if (kcXem && !kcXem.classList.contains("hidden")) {
       if (now <= castCooldown) return;
       const kcDong = document.getElementById("kc-dong");
-      castCooldown = now + 350;
+      castCooldown = now + rj(350, 0.10);
       if (kcDong) kcDong.click();
       else kcXem.classList.add("hidden");
       return;
@@ -1200,13 +1205,13 @@
       if (now <= castCooldown) return;
       const resumeBtn = document.querySelector('#panel-body button[data-act="dao-nghi-thoi"]');
       if (resumeBtn) {
-        castCooldown = now + 700;
+        castCooldown = now + rj(700, 0.10);
         resumeBtn.click();
         return;
       }
       const ngamBtn = document.querySelector('#panel-body button[data-act="sk-ngamdong"]');
       if (ngamBtn) {
-        castCooldown = now + 500;
+        castCooldown = now + rj(500, 0.10);
         ngamBtn.click();
         return;
       }
@@ -1219,7 +1224,7 @@
           document.querySelector('#panel-body .catch .btns button:not([data-act="kc-khoe"]):not([disabled])') ||
           document.getElementById("panel-close");
         if (btn) {
-          castCooldown = now + 350;
+          castCooldown = now + rj(350, 0.10);
           lastCatchClosedAt = now;
           btn.click();
         }
@@ -1227,7 +1232,7 @@
       }
       const ctTiepBtn = document.querySelector('#panel-body button[data-act="ct-tiep"]:not([disabled])');
       if (ctTiepBtn) {
-        castCooldown = now + 900;
+        castCooldown = now + rj(900, 0.10);
         needXa = false;
         xaCastCount = 0;
         needMixKind = null;
@@ -1236,7 +1241,7 @@
       }
       const ctThoiBtn = document.querySelector('#panel-body button[data-act="ct-thoi"]');
       if (ctThoiBtn) {
-        castCooldown = now + 900;
+        castCooldown = now + rj(900, 0.10);
         ctThoiBtn.click();
         return;
       }
@@ -1245,13 +1250,13 @@
           document.querySelector('#panel-body [data-act="gn-chon"][data-v="2d"]') ||
           document.querySelector('#panel-body [data-act="gn-chon"]');
         if (viewBtn) {
-          castCooldown = now + 700;
+          castCooldown = now + rj(700, 0.10);
           viewBtn.click();
           return;
         }
         const payoutBtn = document.querySelector('#panel-body button[data-act="payout"]');
         if (payoutBtn) {
-          castCooldown = now + 900;
+          castCooldown = now + rj(900, 0.10);
           payoutBtn.click();
           return;
         }
@@ -1264,7 +1269,7 @@
           exactTicketBtn ||
           (!fixedPond ? document.querySelector('#panel-body button[data-act="buyticket"]:not([disabled])') : null);
         if (ticketBtn) {
-          castCooldown = now + 900;
+          castCooldown = now + rj(900, 0.10);
           needXa = false;
           xaCastCount = 0;
           xaCooldownUntil = 0;
@@ -1277,13 +1282,13 @@
         }
         const pickBtn = document.querySelector('#panel-body button[data-act="pick"]');
         if (pickBtn) {
-          castCooldown = now + 700;
+          castCooldown = now + rj(700, 0.10);
           pickBtn.click();
           return;
         }
         const setupDoneBtn = document.querySelector('#panel-body button[data-act="setupdone"]');
         if (setupDoneBtn) {
-          castCooldown = now + 500;
+          castCooldown = now + rj(500, 0.10);
           setupDoneBtn.click();
           return;
         }
@@ -1291,7 +1296,7 @@
         if (curPanel === "setup" || curPanel === "mix") {
           const closeBtn = document.getElementById("panel-close");
           if (closeBtn) {
-            castCooldown = now + 500;
+            castCooldown = now + rj(500, 0.10);
             closeBtn.click();
           }
         }
@@ -1306,11 +1311,11 @@
         if (now - waitingSince >= 1500) {
           xaCastCount++;
           needXa = false;
-          xaCooldownUntil = now + 30000;
+          xaCooldownUntil = now + rj(30000, 0.10);
           if (stEl) stEl.textContent = "🤖 Giật xả (1/1) → về mồi câu";
-          castCooldown = now + 900;
+          castCooldown = now + rj(900, 0.10);
           fireSpace(true);
-          setTimeout(() => fireSpace(false), 25);
+          setTimeout(() => fireSpace(false), rjI(25, 0.15));
         }
         return;
       }
@@ -1326,9 +1331,9 @@
           if (stEl) {
             stEl.textContent = flungOff || dissolved ? "🤖 Nhấc cần: hết mồi" : "🤖 Nhấc cần: lệch ổ";
           }
-          castCooldown = now + 900;
+          castCooldown = now + rj(900, 0.10);
           fireSpace(true);
-          setTimeout(() => fireSpace(false), 25);
+          setTimeout(() => fireSpace(false), rjI(25, 0.15));
         }
       }
       return;
@@ -1343,7 +1348,7 @@
         xaHoldSince = 0;
         xaThiaThrows = 0;
         needXa = false;
-        xaCooldownUntil = now + 30000;
+        xaCooldownUntil = now + rj(30000, 0.10);
         try { xaApi.huy("nut"); } catch {}
         return;
       }
@@ -1353,7 +1358,7 @@
           xaHoldSince = 0;
           xaThiaThrows = 0;
           needXa = false;
-          xaCooldownUntil = now + 45000;
+          xaCooldownUntil = now + rj(45000, 0.10);
           try { xaApi.huy("nut"); } catch {}
           if (stEl) stEl.textContent = "🤖 Cất cây xả → về câu";
         } else {
@@ -1378,7 +1383,7 @@
 
     if (window.PH && window.PH.P && window.PH.P.ca && !window.PH.P.ca.active) {
       if (now > castCooldown) {
-        castCooldown = now + 900;
+        castCooldown = now + rj(900, 0.10);
         if (window.PH.UI && typeof window.PH.UI.open === "function") {
           window.PH.UI.open("pond");
         } else {
@@ -1454,7 +1459,7 @@
         if (xaCastCount >= 1) {
           needXa = false;
           xaCastCount = 0;
-          xaCooldownUntil = now + 30000;
+          xaCooldownUntil = now + rj(30000, 0.10);
           if (g.xa && xaBtn) xaBtn.click();
         } else {
           if (xaApi && xaApi.dungKep && !xaApi.dungKep() && typeof xaApi.chonCach === "function") {
@@ -1497,7 +1502,7 @@
         return;
       }
       casting = true;
-      castCooldown = now + 900;
+      castCooldown = now + rj(900, 0.10);
       fireSpace(true);
       setTimeout(() => {
         if (casting || (CC_G && CC_G.state === "charging")) {
@@ -1506,7 +1511,7 @@
           if (CC_Game && CC_Game.input) CC_Game.input.down = true;
           fireSpace(false);
         }
-      }, 1100);
+      }, rjI(1100, 0.10));
     }
   }
 
@@ -1611,7 +1616,7 @@
             f.votTruot = 0;
             callNet();
           } else if (typeof f.stamina === "number") {
-            f.stamina = Math.max(0, f.stamina - 0.03);
+            f.stamina = Math.max(0, f.stamina - rj(0.03, 0.15));
           }
         } else if (cfg.oneHit) {
           if (CC_Game && CC_Game.input) {
@@ -1637,7 +1642,7 @@
           } else {
             const targetStam = Math.max(0.08, 1 - ft / targetSec);
             if (typeof f.stamina === "number" && f.stamina > targetStam) {
-              f.stamina = Math.max(targetStam, f.stamina - 0.012);
+              f.stamina = Math.max(targetStam, f.stamina - rj(0.012, 0.15));
             }
           }
         } else {
@@ -1650,7 +1655,7 @@
           }
           if (cfg.noSnap && (!CC_Game || (CC_Game.holding && CC_Game.holding()))) {
             if (typeof f.stamina === "number") {
-              f.stamina = Math.max(0, f.stamina - 0.015);
+              f.stamina = Math.max(0, f.stamina - rj(0.015, 0.15));
             }
           }
         }
@@ -2078,7 +2083,7 @@
           const el = document.getElementById("cc-helper-hint");
           if (el) el.remove();
           hintTimer = 0;
-        }, 2800);
+        }, rjI(2800, 0.10));
       } else {
         clampPos();
       }
@@ -2271,7 +2276,7 @@
       drag = null;
     });
     window.addEventListener("resize", clampPos);
-    window.addEventListener("orientationchange", () => setTimeout(clampPos, 150));
+    window.addEventListener("orientationchange", () => setTimeout(clampPos, rjI(150, 0.10)));
   }
 
   const initTimer = setInterval(() => {
