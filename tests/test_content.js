@@ -543,15 +543,15 @@ fTq40.w = 40; fTq40.vip = false; fTq40.kl = { giayDanh: 330, khe: null, nhayT: 0
 G.fight = fTq40; G.fightTime = 40;
 netCalls = 0;
 stepTick(100);
-assert(fTq40Weak.__targetFightSec > fTq40.__targetFightSec + 20, `28H (${fTq40Weak.__targetFightSec}s) must be slower than 90H KL (${fTq40.__targetFightSec}s) on 40kg TQ`);
-assert(fTq40.__targetFightSec >= 92 && fTq40.__targetFightSec <= 105, "40kg thuyquai on 90H KL should be ~93-102s, got " + fTq40.__targetFightSec);
+assert(fTq40Weak.__targetFightSec > fTq40.__targetFightSec + 15, `28H (${fTq40Weak.__targetFightSec}s) must be slower than 90H KL (${fTq40.__targetFightSec}s) on 40kg TQ`);
+assert(fTq40.__targetFightSec >= 66 && fTq40.__targetFightSec <= 76, "40kg thuyquai on 90H KL should be ~68-74s, got " + fTq40.__targetFightSec);
 
 const fTq = new Fight();
 fTq.w = 79.5; fTq.vip = false; fTq.kl = { giayDanh: 466, khe: null, nhayT: 0, sapNhay: 0 };
 G.fight = fTq; G.fightTime = 71;
 netCalls = 0;
 stepTick(100);
-assert(fTq.__targetFightSec >= 130 && fTq.__targetFightSec <= 148, "79.5kg thuyquai on 90H KL should be ~131-145s, got " + fTq.__targetFightSec);
+assert(fTq.__targetFightSec >= 94 && fTq.__targetFightSec <= 106, "79.5kg thuyquai on 90H KL should be ~96-104s (~100s), got " + fTq.__targetFightSec);
 assert.strictEqual(netCalls, 0, "Must NOT net 79.5kg thuyquai at 71s");
 // Verify holdKey cleanly releases when leaving fighting state
 G.state = "hand";

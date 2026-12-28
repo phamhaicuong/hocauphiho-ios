@@ -201,7 +201,7 @@
     if (f.kl && typeof f.kl.giayDanh === "number" && f.kl.giayDanh > 0) {
       const nhanh = getEffectiveNhanh(f, rod, true);
       const isKL = !!(rod && (/^kl-/.test(String(rod.id || "")) || rod.tamQuoc));
-      const eff = Math.max(1.2, nhanh) * (isKL ? 1.68 : 1.45);
+      const eff = Math.max(1.2, nhanh) * (isKL ? 2.30 : 1.95);
       const base = f.kl.giayDanh / eff;
       const sec = Math.max(35, base * (0.96 + Math.random() * 0.08));
       f.__targetFightSec = Math.round(sec * 10) / 10;
