@@ -455,12 +455,17 @@ G.fly.x1 = 2.0;
 stepTick(50);
 assert.strictEqual(G.fly.x1, 5.0, "Should snap fly.x1 to spotX");
 
-// TEST 9: Guaranteed timed-netting per fish weight (2kg & 40kg VIP, holds rod, never triggers fy bolt, nets 100% once fightTime >= targetSec)
+// TEST 9: Guaranteed timed-netting per fish weight + rod speed (0.5kg, 2kg, 40kg VIP, 79.5kg Thủy Quái)
 G.state = "fighting";
+const fSmall = new Fight();
+fSmall.w = 0.5; fSmall.kl = null; fSmall.nhanh = 1.62;
+G.fight = fSmall; G.fightTime = 1.0;
+stepTick(100);
+assert(fSmall.__targetFightSec >= 2.1 && fSmall.__targetFightSec <= 2.9, "0.5kg small fish should be fast ~2.2-2.7s, got " + fSmall.__targetFightSec);
 const f = new Fight();
-f.w = 2.0; f.kl = null;
+f.w = 2.0; f.kl = null; f.nhanh = 1.6;
 G.fight = f;
-G.fightTime = 3.0;
+G.fightTime = 2.5;
 keoDayTha = false;
 netCalls = 0;
 const evs = f.update(0.016);
@@ -470,8 +475,8 @@ assert.strictEqual(f.fy, -1, "must NOT force fy = -0.25 (avoids bolt trigger)");
 assert.strictEqual(f.votTruot, 0, "must clear votTruot");
 stepTick(100);
 assert.strictEqual(game.input.holdKey, true, "Must hold rod via CC_Game.input.holdKey=true during fighting");
-assert(f.__targetFightSec >= 9.5 && f.__targetFightSec <= 10.9, "2kg normal fish target sec should be ~9.6-10.6s, got " + f.__targetFightSec);
-assert.strictEqual(netCalls, 0, "Must NOT net 2kg fish early at 3.0s");
+assert(f.__targetFightSec >= 4.7 && f.__targetFightSec <= 5.6, "2kg normal fish target sec should be ~4.8-5.4s, got " + f.__targetFightSec);
+assert.strictEqual(netCalls, 0, "Must NOT net 2kg fish early at 2.5s");
 G.fightTime = f.__targetFightSec + 0.1;
 keoDayTha = true;
 stepTick(100);
@@ -482,19 +487,25 @@ assert.strictEqual(f.landable, true, "Must force f.landable=true once targetSec 
 assert.strictEqual(f.fx, 1.2, "Must pull f.fx=1.2 for guaranteed net");
 assert.strictEqual(f.lat, 0, "Must center f.lat=0 for guaranteed net");
 assert.strictEqual(netCalls, 1, "Must call net 100% reliably once targetSec reached");
-// Check 40kg VIP scaling (not capped at 35s)
+// Check 40kg VIP scaling
 const fVip = new Fight();
-fVip.w = 40; fVip.vip = true; fVip.kl = null;
+fVip.w = 40; fVip.vip = true; fVip.kl = null; fVip.nhanh = 1.8;
 G.fight = fVip; G.fightTime = 5;
 stepTick(100);
-assert(fVip.__targetFightSec >= 45 && fVip.__targetFightSec <= 51, "40kg VIP target sec should be ~46-49s, got " + fVip.__targetFightSec);
-// Check 79.5kg Hồ Thủy Quái using native f.kl.giayDanh = 466s
+assert(fVip.__targetFightSec >= 30 && fVip.__targetFightSec <= 35, "40kg VIP target sec should be ~31-34s, got " + fVip.__targetFightSec);
+// Check 40kg & 79.5kg Hồ Thủy Quái using native f.kl.giayDanh + 90H rod nhanh=2.03
+const fTq40 = new Fight();
+fTq40.w = 40; fTq40.vip = false; fTq40.nhanh = 2.03; fTq40.kl = { giayDanh: 330, khe: null, nhayT: 0, sapNhay: 0 };
+G.fight = fTq40; G.fightTime = 40;
+netCalls = 0;
+stepTick(100);
+assert(fTq40.__targetFightSec >= 93 && fTq40.__targetFightSec <= 106, "40kg thuyquai on 90H should be ~95-103s (NOT 300s!), got " + fTq40.__targetFightSec);
 const fTq = new Fight();
-fTq.w = 79.5; fTq.vip = false; fTq.kl = { giayDanh: 466, khe: null, nhayT: 0, sapNhay: 0 };
+fTq.w = 79.5; fTq.vip = false; fTq.nhanh = 2.03; fTq.kl = { giayDanh: 466, khe: null, nhayT: 0, sapNhay: 0 };
 G.fight = fTq; G.fightTime = 71;
 netCalls = 0;
 stepTick(100);
-assert(fTq.__targetFightSec >= 409 && fTq.__targetFightSec <= 478, "79.5kg thuyquai should scale from f.kl.giayDanh (~410-475s), got " + fTq.__targetFightSec);
+assert(fTq.__targetFightSec >= 132 && fTq.__targetFightSec <= 150, "79.5kg thuyquai on 90H should be ~134-147s (above 71s som & 131s physical floor), got " + fTq.__targetFightSec);
 assert.strictEqual(netCalls, 0, "Must NOT net 79.5kg thuyquai at 71s");
 // Verify holdKey cleanly releases when leaving fighting state
 G.state = "hand";

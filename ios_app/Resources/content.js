@@ -171,20 +171,38 @@
   let lastCatchClosedAt = 0;
   let botHoldingFight = false;
 
+  function getEffectiveNhanh(f, isTQ) {
+    if (f && typeof f.nhanh === "number" && f.nhanh > 0) return f.nhanh;
+    let power = 12;
+    try {
+      const r = window.PH && typeof window.PH.rod === "function" ? window.PH.rod() : null;
+      if (r && typeof r.power === "number" && r.power > 0) power = r.power;
+    } catch {}
+    const u = 1.3 * Math.pow(Math.max(1, power / 3), 0.22);
+    if (isTQ) return Math.pow(u, 0.7);
+    const w = Math.max(0.1, Number(f && f.w) || 0.5);
+    return Math.min(u, 1.5 + 0.25 * w);
+  }
+
   function getTargetFightSec(f) {
-    if (!f) return 4.0;
+    if (!f) return 3.0;
     if (typeof f.__targetFightSec === "number") return f.__targetFightSec;
     if (f.kl && typeof f.kl.giayDanh === "number" && f.kl.giayDanh > 0) {
-      const sec = f.kl.giayDanh * (0.88 + Math.random() * 0.14);
+      const nhanh = getEffectiveNhanh(f, true);
+      const eff = Math.max(1.35, nhanh) * 1.65;
+      const base = f.kl.giayDanh / eff;
+      const sec = Math.max(35, base * (0.96 + Math.random() * 0.09));
       f.__targetFightSec = Math.round(sec * 10) / 10;
       return f.__targetFightSec;
     }
     const w = Math.max(0.1, Number(f.w) || 0.5);
     const isBoss = !!f.vip;
-    const base = 2.0 + Math.sqrt(w) * 5.2 + Math.min(20, w * 0.14);
-    const scaled = base * (isBoss ? 1.15 : 1.0);
-    const jitter = Math.random() * Math.min(2.5, 0.6 + Math.sqrt(w) * 0.25);
-    const sec = Math.min(85, Math.max(3.8, scaled + jitter));
+    const nhanh = getEffectiveNhanh(f, false);
+    const raw = 0.8 + Math.pow(w, 0.68) * 2.55;
+    const rodFactor = Math.min(1.1, Math.max(0.82, 1.6 / nhanh));
+    const scaled = raw * rodFactor * (isBoss ? 1.12 : 1.0);
+    const jitter = Math.random() * Math.min(1.4, 0.25 + Math.sqrt(w) * 0.12);
+    const sec = Math.min(55, Math.max(1.9, scaled + jitter));
     f.__targetFightSec = Math.round(sec * 10) / 10;
     return f.__targetFightSec;
   }
